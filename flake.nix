@@ -85,7 +85,7 @@
     apps = forEachSystem (pkgs: {
       vm = {
         type = "app";
-        program = "${self.nixosConfigurations.vm.config.system.build.vm}/bin/run-nixos-vm";
+        program = "${self.nixosConfigurations.vm.config.system.build.vm}/bin/run-nixos-greeter-test-vm";
       };
     });
 
@@ -183,6 +183,13 @@
             system.stateVersion = "24.11";
             networking.hostName = "nixos-greeter-test";
 
+            # Forward the systemd journal to the serial console so a graphical
+            # greeter failure (X / LightDM / Gio GL-context) lands in the
+            # -serial log file. The GTK window shows only a black screen when
+            # the Gio greeter cannot obtain a GPU/GL context, and nothing about
+            # that reaches ttyS0 without this.
+            boot.kernelParams = ["console=ttyS0,115200" "systemd.journald.forward_to_console=1"];
+
             # Enable XServer and LightDM with our Greeter Ganapati package.
             # The module sets greeter.name/package, which overrides the
             # nixpkgs default gtk-greeter; no extraConfig greeter-session is
@@ -227,9 +234,18 @@
             virtualisation.vmVariant = {
               virtualisation.graphics = true;
               virtualisation.qemu.options = [
-                "-display gtk,gl=on"
-                "-spice port=5900,addr=127.0.0.1,disable-ticketing=on"
-                "-serial file:qemu-serial.log"
+                # gtk opens a local clickable window on the host display.
+                # Spice is deliberately omitted here: -display gtk,gl=on and
+                # -spice fight over the GL context ("Display spice is
+                # incompatible with the GL context"), and a local window needs
+                # no spice server. Re-add spice only with a headless GL display
+                # (e.g. -display egl-headless) if remote viewing is needed.
+                # gl=off forces QEMU's software GL path. virtio-vga under
+                # this VM cannot hand Gio a hardware GL context (black
+                # window with gl=on), so render in software to get a
+                # clickable greeter window on the host display.
+                "-display gtk,gl=off"
+                "-serial file:/tmp/opencode/greeter-serial.log"
               ];
               virtualisation.resolution = {
                 x = 1024;

@@ -177,7 +177,10 @@ func (w *Window) Render(gtx layout.Context) layout.Dimensions {
 										// greeter runs without a window manager, so
 										// nothing grants focus automatically.
 										return layout.Inset{Bottom: unit.Dp(15)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-											gtx.Execute(key.FocusCmd{Tag: &w.usernameEditor})
+											if w.focusTarget != &w.usernameEditor {
+												gtx.Execute(key.FocusCmd{Tag: &w.usernameEditor})
+												w.focusTarget = &w.usernameEditor
+											}
 											return w.drawInputField(gtx, &w.usernameEditor, "Username")
 										})
 									} else {
@@ -192,7 +195,10 @@ func (w *Window) Render(gtx layout.Context) layout.Dimensions {
 											}),
 											layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 												return layout.Inset{Bottom: unit.Dp(15)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-													gtx.Execute(key.FocusCmd{Tag: &w.passwordEditor})
+													if w.focusTarget != &w.passwordEditor {
+														gtx.Execute(key.FocusCmd{Tag: &w.passwordEditor})
+														w.focusTarget = &w.passwordEditor
+													}
 													return w.drawInputField(gtx, &w.passwordEditor, "Password")
 												})
 											}),
@@ -385,6 +391,21 @@ func (w *Window) drawSessionSelector(gtx layout.Context) layout.Dimensions {
 			btn.Background = w.secondaryColor
 			btn.Color = w.theme.Palette.Fg
 			return btn.Layout(gtx)
+		}),
+		// Keyboard hint: the dropdown is mouse-driven, so advertise the F1
+		// cycle key (handled in handleActions) whenever there is more than one
+		// session to pick from. Without it the selector is undiscoverable with
+		// no pointer attached.
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if len(w.sessions) < 2 {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Top: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				hint := material.Caption(w.theme, "F1 to change session (Shift+F1 to go back)")
+				hint.Color = w.mutedColor
+				hint.Alignment = text.Middle
+				return hint.Layout(gtx)
+			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if !w.showSessions {

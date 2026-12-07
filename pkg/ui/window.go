@@ -12,6 +12,7 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -72,6 +73,14 @@ type Window struct {
 	sessionClicks  []widget.Clickable
 	showSessions   bool
 	sessMenuClick  widget.Clickable
+
+	// focusTarget is the editor keyboard focus was last directed to. The
+	// greeter runs without a window manager, so focus must be granted
+	// explicitly — but only once per field transition, not every frame.
+	// Re-asserting it every frame stole focus back from any other widget
+	// (a Tab-focused button, the session selector), which is why Tab could
+	// never move off the text field.
+	focusTarget *widget.Editor
 
 	// Authentication state tracking
 	isAuthenticating bool
@@ -444,6 +453,31 @@ func (w *Window) Run(events <-chan dbus.GreeterEvent, handler UIActionHandler) e
 
 // handleActions processes button clicks and editor submissions
 func (w *Window) handleActions(gtx layout.Context, handler UIActionHandler) {
+	// Keyboard session cycling as an alternative to clicking the selector:
+	// F1 cycles the active session forward, Shift+F1 backward. The dropdown
+	// itself stays mouse-operable; this only adds a no-pointer path. The
+	// filter has no Focus, so the event is delivered regardless of which
+	// editor currently holds focus. (Tab is not used: Gio treats it as a
+	// system focus-navigation key that a named key.Filter will not match.)
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: key.NameF1})
+		if !ok {
+			break
+		}
+		ke, ok := ev.(key.Event)
+		if !ok || ke.State != key.Press {
+			continue
+		}
+		if n := len(w.sessions); n > 0 {
+			if ke.Modifiers.Contain(key.ModShift) {
+				w.currentSess = (w.currentSess - 1 + n) % n
+			} else {
+				w.currentSess = (w.currentSess + 1) % n
+			}
+			log.Printf("greeter: session cycled to %s (%s)", w.sessions[w.currentSess].Name, w.sessions[w.currentSess].Type)
+		}
+	}
+
 	// Enter key in the username field starts authentication.
 	if !w.isAuthenticating {
 		if _, submitted := editorSubmitted(gtx, &w.usernameEditor); submitted {
